@@ -359,7 +359,7 @@
       <label class="drop" for="cv-file">
         <span style="font-size:1.7rem" aria-hidden="true">📄</span><br />
         <b>Tap untuk upload file CV</b><br />
-        <span class="note">PDF, DOCX, atau foto CV (JPG/PNG). File diproses langsung di perangkatmu, tidak disimpan di server.</span>
+        <span class="note">PDF, DOCX, atau foto CV (JPG/PNG). File diproses langsung di perangkatmu dan tidak disimpan di server. Hasil preview-nya disimpan di browser ini supaya kamu tidak perlu upload ulang setelah checkout.</span>
         <input type="file" id="cv-file" accept=".pdf,.docx,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
         <span class="file-name" id="cv-file-name"></span>
       </label>
@@ -486,11 +486,11 @@
 
     <details>
       <summary>Kode Analisis CV dikirim ke mana? Berlaku berapa lama?</summary>
-      <div class="a">Kodenya dikirim otomatis ke email checkout setelah pembayaran berhasil, biasanya dalam beberapa menit. Kalau belum masuk, cek Spam/Promosi atau pakai tombol Kirim ulang kode. Kode berlaku selamanya, ganti HP tinggal upload CV lagi dan masukkan kode yang sama.</div>
+      <div class="a">Kodenya dikirim otomatis ke email checkout setelah pembayaran berhasil, biasanya dalam beberapa menit. Klik link di email itu, kamu langsung diarahkan ke kolom kode dan hasil preview yang tersimpan di browser ini, jadi tidak perlu upload CV ulang. Kalau belum masuk, cek Spam/Promosi atau pakai tombol Kirim ulang kode. Kode berlaku selamanya; kalau membuka dari browser atau HP lain, upload CV lagi lalu masukkan kode yang sama.</div>
     </details>
     <details>
       <summary>Ganti HP, hasil CV-ku hilang dong?</summary>
-      <div class="a">Tenang, tidak hilang. Upload lagi CV yang sama di HP barumu, jalankan preview gratisnya, lalu masukkan kode yang sama. Detail lengkapnya terbuka lagi seperti semula.</div>
+      <div class="a">Kalau masih memakai browser yang sama, hasil preview-mu tersimpan di browser itu dan langsung muncul lagi tanpa upload ulang. Kalau ganti HP atau browser, upload lagi CV yang sama, jalankan preview gratisnya, lalu masukkan kode yang sama. Detail lengkapnya terbuka lagi seperti semula.</div>
     </details>
     <details>
       <summary>File PDF hasil CV masuknya ke mana?</summary>
@@ -506,7 +506,7 @@
     </details>
     <details>
       <summary>File CV yang aku upload disimpan tidak?</summary>
-      <div class="a">Tidak. File CV diproses langsung di perangkatmu untuk dianalisis, tidak diunggah dan tidak disimpan di server. Ada juga tombol hapus hasil kalau kamu mau membersihkan hasil analisis dari halaman ini.</div>
+      <div class="a">Tidak. File dan teks CV kamu diproses langsung di perangkatmu, tidak diunggah dan tidak disimpan di server. Yang disimpan hanya hasil analisisnya di browser ini, supaya setelah checkout kamu bisa langsung memasukkan kode tanpa upload ulang. Tombol Hapus Hasil Analisis akan menghapus simpanan itu dari browser ini.</div>
     </details>
   </section>
 </main>
@@ -852,6 +852,76 @@ function cyrb53(str, seed){
 }
 
 var cvPreviewUsed = 0, cvAnalysis = null, cvUnlocked = false;
+var CV_STORAGE_KEY = "mita-ftrh-cv-preview-v1";
+var cvAwaitingUnlock = false, cvRestored = false, cvSavedAt = 0;
+
+function saveCVPreview(){
+  try{
+    if(!cvAnalysis) return;
+    cvSavedAt = Date.now();
+    localStorage.setItem(CV_STORAGE_KEY, JSON.stringify({
+      savedAt: cvSavedAt,
+      analysis: cvAnalysis,
+      unlocked: !!cvUnlocked,
+      awaitingUnlock: !!cvAwaitingUnlock && !cvUnlocked
+    }));
+  }catch(e){ /* browser bisa menolak penyimpanan; preview tetap jalan di halaman ini */ }
+}
+function clearSavedCVPreview(){
+  try{ localStorage.removeItem(CV_STORAGE_KEY); }catch(e){}
+  cvAwaitingUnlock = false; cvRestored = false; cvSavedAt = 0;
+}
+function isValidSavedCVAnalysis(a){
+  return !!a && typeof a.target === "string" && typeof a.overall === "number" &&
+    Array.isArray(a.aspects) && a.aspects.length === 5 &&
+    a.strongest && a.weakest && typeof a.verdict === "string" &&
+    Array.isArray(a.strengths) && Array.isArray(a.fixes) &&
+    Array.isArray(a.keywordsHit) && Array.isArray(a.keywordsAdd) &&
+    Array.isArray(a.examples) && Array.isArray(a.references);
+}
+function loadSavedCVPreview(){
+  try{
+    var raw = localStorage.getItem(CV_STORAGE_KEY);
+    if(!raw) return false;
+    var saved = JSON.parse(raw);
+    if(!saved || !isValidSavedCVAnalysis(saved.analysis)){
+      localStorage.removeItem(CV_STORAGE_KEY);
+      return false;
+    }
+    cvAnalysis = saved.analysis;
+    cvUnlocked = !!saved.unlocked;
+    cvAwaitingUnlock = !!saved.awaitingUnlock && !cvUnlocked;
+    cvSavedAt = Number(saved.savedAt || 0);
+    cvRestored = true;
+    return true;
+  }catch(e){ return false; }
+}
+function cvUnlockLinkRequested(){
+  try{
+    var params = new URLSearchParams(window.location.search);
+    return params.get("cv") === "unlock" || params.get("buka-cv") === "1" ||
+      window.location.hash === "#buka-detail-cv" ||
+      window.location.hash === "#cv-lock" || window.location.hash === "#cv-code";
+  }catch(e){ return false; }
+}
+function shouldFocusCVUnlock(){
+  if(cvUnlocked) return cvUnlockLinkRequested();
+  if(cvUnlockLinkRequested()) return true;
+  /* Link email lama masih ke halaman utama: kalau user baru klik checkout
+     dari browser ini, kunjungan berikutnya langsung kembali ke kolom kode. */
+  return cvAwaitingUnlock && cvSavedAt > 0 &&
+    (Date.now() - cvSavedAt) < 30 * 24 * 60 * 60 * 1000;
+}
+function focusCVUnlock(){
+  window.setTimeout(function(){
+    var target = cvUnlocked ? $("cv-detail") : ($("cv-lock") || $("cv-result"));
+    if(target) target.scrollIntoView({behavior:"smooth", block:"start"});
+    if(!cvUnlocked){
+      var email = $("cv-unlock-email");
+      if(email) email.focus({preventScroll:true});
+    }
+  }, 80);
+}
 
 function cvStatus(msg, kind){
   var el = $("cv-status");
@@ -1060,15 +1130,20 @@ $("cv-analyze").addEventListener("click", function(){
   cvPreviewUsed++;
   cvAnalysis = analyzeCV(text, target);
   cvUnlocked = false;
+  cvAwaitingUnlock = false;
+  cvRestored = false;
+  saveCVPreview();
   cvStatus("");
   renderCVPreview();
 });
 
-function renderCVPreview(){
+function renderCVPreview(opts){
+  opts = opts || {};
   var a = cvAnalysis, box = $("cv-result");
   box.classList.remove("hidden");
   box.innerHTML =
     '<p class="script" style="font-size:1.5rem;color:var(--sage-deep)">skor CV kamu sudah keluar</p>'+
+    (cvRestored ? '<div class="ok" style="margin-top:12px">Hasil preview kamu tersimpan di browser ini, jadi tidak perlu upload CV ulang. Tinggal masukkan email checkout dan kodenya untuk membuka detail.</div>' : '')+
     '<div class="score-wrap" style="margin-top:12px">'+
       '<div class="score-ring">'+ringSVG(a.overall)+
         '<div class="num"><div><b>'+a.overall+'</b><br /><span>dari 100</span></div></div></div>'+
@@ -1084,9 +1159,9 @@ function renderCVPreview(){
       '<p style="color:#5C4A42;margin-top:6px">Detail lengkapnya berisi kekuatan CV-mu, perbaikan prioritas langkah demi langkah, kata kunci ATS yang perlu ditambahkan, contoh kalimat siap pakai, dan referensi perbaikan. Hasilnya bisa kamu simpan sebagai 4 gambar dan PDF.</p>'+
       '<div class="price-line"><span class="now">Rp10.000</span><span class="tag">harga launching</span></div>'+
       '<div class="cta-row">'+
-        '<a class="btn btn-pink" href="https://lynk.id/mita.fitriah/0jegpzz1rq40" target="_blank" rel="noopener">Checkout Rp10.000 di Lynk.id</a>'+
+        '<a class="btn btn-pink" id="cv-checkout" href="https://lynk.id/mita.fitriah/0jegpzz1rq40" target="_blank" rel="noopener">Checkout Rp10.000 di Lynk.id</a>'+
       '</div>'+
-      '<p style="color:#5C4A42;margin-top:14px">Setelah bayar, kode unikmu dikirim otomatis ke email yang kamu pakai saat checkout. Cek inbox dan folder Spam/Promosi ya, tidak perlu chat admin. Masukkan email checkout dan kodenya di sini untuk membuka detail. Kode berlaku selamanya.</p>'+
+      '<p style="color:#5C4A42;margin-top:14px">Setelah bayar, kode unikmu dikirim otomatis ke email yang kamu pakai saat checkout. Klik link di email itu dan kamu langsung kembali ke kolom kode ini; hasil preview sudah tersimpan di browser ini, jadi tidak perlu upload CV ulang. Cek inbox dan folder Spam/Promosi ya, tidak perlu chat admin. Kode berlaku selamanya.</p>'+
       '<label class="f" for="cv-unlock-email">Sudah punya kode? Masukkan email checkout kamu</label>'+
       '<input type="email" id="cv-unlock-email" placeholder="nama@email.com" autocomplete="email" inputmode="email" />'+
       '<label class="f" for="cv-code">Lalu masukkan kodenya</label>'+
@@ -1108,14 +1183,21 @@ function renderCVPreview(){
     '</div>'+
     '<div id="cv-detail"></div>'+
     '<div class="cta-row"><button class="btn btn-soft" id="cv-delete" type="button">Hapus Hasil Analisis</button></div>';
-  box.scrollIntoView({behavior:"smooth", block:"start"});
+  if(opts.focusUnlock) focusCVUnlock();
+  else if(opts.scroll !== false) box.scrollIntoView({behavior:"smooth", block:"start"});
 
+  var checkoutBtn = $("cv-checkout");
+  if(checkoutBtn) checkoutBtn.addEventListener("click", function(){
+    cvAwaitingUnlock = true;
+    saveCVPreview();
+  });
   $("cv-delete").addEventListener("click", function(){
     cvAnalysis = null; cvUnlocked = false;
+    clearSavedCVPreview();
     $("cv-text").value = ""; $("cv-target").value = "";
     $("cv-file").value = ""; $("cv-file-name").textContent = "";
     box.classList.add("hidden"); box.innerHTML = "";
-    cvStatus("Hasil analisis sudah dihapus dari halaman ini.");
+    cvStatus("Hasil analisis dan simpanannya sudah dihapus dari browser ini.");
   });
   $("cv-unlock").addEventListener("click", function(){
     var code = $("cv-code").value.trim().toUpperCase().replace(/\s+/g,"");
@@ -1135,6 +1217,8 @@ function renderCVPreview(){
       err.classList.add("hidden");
       status.classList.add("hidden");
       cvUnlocked = true;
+      cvAwaitingUnlock = false;
+      saveCVPreview();
       renderCVDetail();
       return;
     }
@@ -1156,6 +1240,8 @@ function renderCVPreview(){
         status.classList.add("hidden");
         err.classList.add("hidden");
         cvUnlocked = true;
+        cvAwaitingUnlock = false;
+        saveCVPreview();
         renderCVDetail();
       } else if(result === null){
         showErr("Koneksi lagi lambat, coba sekali lagi ya");
@@ -1200,7 +1286,8 @@ function renderCVPreview(){
   });
 }
 
-function renderCVDetail(){
+function renderCVDetail(opts){
+  opts = opts || {};
   var a = cvAnalysis;
   $("cv-lock").classList.add("hidden");
   $("cv-detail").innerHTML =
@@ -1231,7 +1318,7 @@ function renderCVDetail(){
     '</div>'+
     '<div id="cv-save-status"></div>';
   buildPartImages();
-  $("cv-detail").scrollIntoView({behavior:"smooth", block:"start"});
+  if(opts.scroll !== false) $("cv-detail").scrollIntoView({behavior:"smooth", block:"start"});
   $("cv-pdf").addEventListener("click", downloadPDF);
 }
 
@@ -1319,6 +1406,14 @@ function downloadPDF(){
   }).catch(function(){
     status.innerHTML='<div class="err">PDF belum bisa dibuat di perangkat ini. Simpan versi 4 gambarnya saja ya, tekan lama tiap gambar untuk masuk galeri.</div>';
   });
+}
+
+/* Pulihkan preview dari browser ini. Kunjungan biasa tidak dipaksa scroll;
+   link email (?cv=unlock) atau status habis checkout langsung ke kolom kode. */
+if(loadSavedCVPreview()){
+  var focusSavedCV = shouldFocusCVUnlock();
+  renderCVPreview({scroll:false, focusUnlock:focusSavedCV});
+  if(cvUnlocked) renderCVDetail({scroll:focusSavedCV});
 }
 
 /* ================= WEBINAR SCHEDULE ================= */

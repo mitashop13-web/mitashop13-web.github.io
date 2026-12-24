@@ -495,7 +495,7 @@
     </details>
     <details>
       <summary>File PDF hasil CV masuknya ke mana?</summary>
-      <div class="a">Tekan tombol Download PDF di hasil detailmu. Kalau dibuka dari Instagram dan muncul menu simpan, pilih Simpan ke perangkat atau Files — PDF masuk folder Download, bukan galeri foto. Versi gambarnya ada 4 part, tekan tombol Download di tiap part. Kalau download dari Instagram tetap nggak jalan, pakai link Buka halaman ini di Chrome di bawah hasilmu, hasilmu ikut terbawa.</div>
+      <div class="a">Tekan tombol Download PDF di hasil detailmu. Kalau dibuka dari Instagram dan muncul menu simpan, pilih Simpan ke perangkat atau Files — PDF masuk folder Download, bukan galeri foto. Versi gambarnya ada 4 part, tekan tombol Download di tiap part. Kalau download dari Instagram tetap nggak jalan, pakai tombol Buka di Chrome di kotak kode atau di bawah hasilmu — hasil preview ikut terbawa, jadi di Chrome kamu langsung masukin kode tanpa upload CV lagi.</div>
     </details>
     <details>
       <summary>Tes Potensi ini psikotes resmi?</summary>
@@ -854,23 +854,26 @@ function cyrb53(str, seed){
 
 var cvPreviewUsed = 0, cvAnalysis = null, cvUnlocked = false;
 var CV_STORAGE_KEY = "mita-ftrh-cv-preview-v1";
-var cvAwaitingUnlock = false, cvRestored = false, cvSavedAt = 0;
+var cvAwaitingUnlock = false, cvRestored = false, cvSavedAt = 0, cvCheckoutEmail = "";
 
 function saveCVPreview(){
   try{
     if(!cvAnalysis) return;
     cvSavedAt = Date.now();
+    var emailEl = document.getElementById("cv-unlock-email");
+    if(emailEl && emailEl.value.trim()) cvCheckoutEmail = emailEl.value.trim().toLowerCase();
     localStorage.setItem(CV_STORAGE_KEY, JSON.stringify({
       savedAt: cvSavedAt,
       analysis: cvAnalysis,
       unlocked: !!cvUnlocked,
-      awaitingUnlock: !!cvAwaitingUnlock && !cvUnlocked
+      awaitingUnlock: !!cvAwaitingUnlock && !cvUnlocked,
+      checkoutEmail: cvCheckoutEmail || ""
     }));
   }catch(e){ /* browser bisa menolak penyimpanan; preview tetap jalan di halaman ini */ }
 }
 function clearSavedCVPreview(){
   try{ localStorage.removeItem(CV_STORAGE_KEY); }catch(e){}
-  cvAwaitingUnlock = false; cvRestored = false; cvSavedAt = 0;
+  cvAwaitingUnlock = false; cvRestored = false; cvSavedAt = 0; cvCheckoutEmail = "";
 }
 function isValidSavedCVAnalysis(a){
   return !!a && typeof a.target === "string" && typeof a.overall === "number" &&
@@ -892,6 +895,7 @@ function loadSavedCVPreview(){
     cvAnalysis = saved.analysis;
     cvUnlocked = !!saved.unlocked;
     cvAwaitingUnlock = !!saved.awaitingUnlock && !cvUnlocked;
+    cvCheckoutEmail = typeof saved.checkoutEmail === "string" ? saved.checkoutEmail : "";
     cvSavedAt = Number(saved.savedAt || 0);
     cvRestored = true;
     return true;
@@ -1163,6 +1167,11 @@ function renderCVPreview(opts){
         '<a class="btn btn-pink" id="cv-checkout" href="https://lynk.id/mita.fitriah/0jegpzz1rq40" target="_blank" rel="noopener">Checkout Rp10.000 di Lynk.id</a>'+
       '</div>'+
       '<p style="color:#5C4A42;margin-top:14px">Setelah bayar, kode unikmu dikirim otomatis ke email yang kamu pakai saat checkout. Klik link di email itu dan kamu langsung kembali ke kolom kode ini; hasil preview sudah tersimpan di browser ini, jadi tidak perlu upload CV ulang. Cek inbox dan folder Spam/Promosi ya, tidak perlu chat admin. Kode berlaku selamanya.</p>'+
+      '<div style="margin-top:16px;padding:14px;border:1.5px dashed var(--sage);border-radius:16px;background:rgba(255,255,255,.55)">'+
+        '<p style="color:#5C4A42;margin:0 0 10px"><b>Mau buka di Chrome?</b> Hasil preview ini ikut terbawa, jadi di Chrome kamu langsung masukin email + kode — tanpa upload CV lagi.</p>'+
+        '<button class="btn btn-sage" id="cv-open-chrome-lock" type="button">Buka di Chrome, bawa hasilku</button>'+
+        '<div id="cv-chrome-status"></div>'+
+      '</div>'+
       '<label class="f" for="cv-unlock-email">Sudah punya kode? Masukkan email checkout kamu</label>'+
       '<input type="email" id="cv-unlock-email" placeholder="nama@email.com" autocomplete="email" inputmode="email" />'+
       '<label class="f" for="cv-code">Lalu masukkan kodenya</label>'+
@@ -1191,6 +1200,14 @@ function renderCVPreview(opts){
   if(checkoutBtn) checkoutBtn.addEventListener("click", function(){
     cvAwaitingUnlock = true;
     saveCVPreview();
+  });
+  if(cvCheckoutEmail){
+    $("cv-unlock-email").value = cvCheckoutEmail;
+    $("cv-resend-email").value = cvCheckoutEmail;
+  }
+  var chromeLockBtn = $("cv-open-chrome-lock");
+  if(chromeLockBtn) chromeLockBtn.addEventListener("click", function(ev){
+    openInChrome(ev, "cv-chrome-status");
   });
   $("cv-delete").addEventListener("click", function(){
     cvAnalysis = null; cvUnlocked = false;
@@ -1418,7 +1435,7 @@ function canvasToBlob(cv, type, quality){
     }
   });
 }
-function saveStatus(html){ var st=$("cv-save-status"); if(st) st.innerHTML=html; }
+function saveStatus(html, elId){ var st=$(elId || "cv-save-status"); if(st) st.innerHTML=html; }
 function triggerDownload(blob, filename){
   var url=URL.createObjectURL(blob);
   var a=document.createElement("a");
@@ -1488,7 +1505,9 @@ function downloadPDF(){
    state ditaruh di hash URL, tidak dikirim ke server. */
 function encodeCVState(){
   try{
-    var json=JSON.stringify({analysis:cvAnalysis, unlocked:!!cvUnlocked});
+    var emailEl=document.getElementById("cv-unlock-email");
+    if(emailEl && emailEl.value.trim()) cvCheckoutEmail=emailEl.value.trim().toLowerCase();
+    var json=JSON.stringify({analysis:cvAnalysis, unlocked:!!cvUnlocked, checkoutEmail:cvCheckoutEmail || ""});
     return btoa(unescape(encodeURIComponent(json))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
   }catch(e){ return ""; }
 }
@@ -1499,7 +1518,7 @@ function decodeCVState(str){
     return JSON.parse(decodeURIComponent(escape(atob(b64))));
   }catch(e){ return null; }
 }
-function openInChrome(ev){
+function openInChrome(ev, statusId){
   if(ev) ev.preventDefault();
   var state=encodeCVState();
   var target="https://mitashop13-web.github.io/"+(state ? "#cvdata="+state : "#analisis-cv");
@@ -1509,7 +1528,7 @@ function openInChrome(ev){
       "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url="+fallback+";end";
     window.location.href=intent;
     setTimeout(function(){
-      saveStatus('<div class="err">Chrome belum kebuka? Salin link ini lalu tempel di Chrome:<br><b style="word-break:break-all">'+esc(target)+'</b></div>');
+      saveStatus('<div class="err" style="margin-top:12px">Chrome belum kebuka? Salin link ini lalu tempel di Chrome — hasilmu ada di dalam link itu, tinggal masukin kode:<br><b style="word-break:break-all">'+esc(target)+'</b></div>', statusId);
     }, 1800);
   }else{
     window.open(target,"_blank","noopener");
@@ -1520,7 +1539,9 @@ function loadCVStateFromHash(){
   if(!m) return false;
   var data=decodeCVState(m[1]);
   if(!data || !isValidSavedCVAnalysis(data.analysis)) return false;
-  cvAnalysis=data.analysis; cvUnlocked=!!data.unlocked; cvAwaitingUnlock=false; cvRestored=true;
+  cvAnalysis=data.analysis; cvUnlocked=!!data.unlocked;
+  cvAwaitingUnlock=!cvUnlocked; cvRestored=true;
+  cvCheckoutEmail = typeof data.checkoutEmail === "string" ? data.checkoutEmail : "";
   saveCVPreview();
   try{ history.replaceState(null,"",window.location.pathname+window.location.search+"#analisis-cv"); }catch(e){}
   return true;

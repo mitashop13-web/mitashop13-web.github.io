@@ -377,6 +377,19 @@
       </div>
       <p class="note" style="margin-top:12px">Preview gratis bisa dipakai sampai 3 kali dalam satu kunjungan, biar adil buat semua. Hasil analisis adalah panduan perbaikan, bukan jaminan diterima kerja.</p>
 
+      <div style="margin-top:22px;padding:18px;border:1.5px dashed var(--sage);border-radius:20px;background:var(--sage-soft)">
+        <h3 style="font-size:1.12rem;font-weight:800">Sudah bayar dan ganti HP?</h3>
+        <p style="color:#5C4A42;margin-top:6px">Ambil hasil Analisis CV-mu di device ini pakai email checkout + kode akses. Tidak perlu upload CV lagi dan tidak perlu checkout lagi.</p>
+        <label class="f" for="cv-retrieve-email">Email yang kamu pakai saat checkout</label>
+        <input type="email" id="cv-retrieve-email" placeholder="nama@email.com" autocomplete="email" inputmode="email" />
+        <label class="f" for="cv-retrieve-code">Kode akses dari email</label>
+        <div class="unlock-row" style="margin-top:0">
+          <input type="text" id="cv-retrieve-code" placeholder="MITA-XXXX-XXXX" autocomplete="off" />
+          <button class="btn btn-sage" id="cv-retrieve" type="button">Ambil Hasilku</button>
+        </div>
+        <div id="cv-retrieve-status" class="hidden" role="status"></div>
+      </div>
+
       <div id="cv-result" class="hidden" style="margin-top:26px"></div>
     </div>
   </section>
@@ -491,7 +504,7 @@
     </details>
     <details>
       <summary>Ganti HP, hasil CV-ku hilang dong?</summary>
-      <div class="a">Kalau masih memakai browser yang sama, hasil preview-mu tersimpan di browser itu dan langsung muncul lagi tanpa upload ulang. Kalau ganti HP atau browser, upload lagi CV yang sama, jalankan preview gratisnya, lalu masukkan kode yang sama. Detail lengkapnya terbuka lagi seperti semula.</div>
+      <div class="a">Tidak hilang. Di HP atau browser baru, buka bagian Analisis CV lalu pakai kotak “Sudah bayar dan ganti HP?”: masukkan email checkout dan kode aksesmu, hasilmu langsung diambil dari sistem kami tanpa upload CV lagi dan tanpa checkout lagi. Kode berlaku selamanya.</div>
     </details>
     <details>
       <summary>File PDF hasil CV masuknya ke mana?</summary>
@@ -838,6 +851,14 @@ function resendCodeToEmail(email){
   return jsonp(CV_CODE_ENDPOINT + "?action=resend&email=" + encodeURIComponent(email.trim().toLowerCase()))
     .then(function(data){ return data ? !!data.ok : null; });
 }
+/* Ambil hasil dari device lain: email checkout + kode -> ringkasan hasil
+   analisis dari server, tanpa upload CV ulang. null = endpoint diam. */
+function retrieveResultFromServer(email, code){
+  if(!CV_CODE_ENDPOINT) return Promise.resolve(null);
+  return jsonp(CV_CODE_ENDPOINT + "?action=retrieve&email=" +
+    encodeURIComponent(email.trim().toLowerCase()) +
+    "&code=" + encodeURIComponent(code.trim().toUpperCase().replace(/\s+/g,"")), 12000);
+}
 
 function cyrb53(str, seed){
   seed = seed || 0;
@@ -1180,7 +1201,12 @@ $("cv-analyze").addEventListener("click", function(){
   cvUnlocked = false;
   cvAwaitingUnlock = false;
   cvRestored = false;
+  cvClientToken = makeClientToken();
   saveCVPreview();
+  /* Kalau email checkout sudah dikenal dari kunjungan sebelumnya, simpan
+     ringkasan hasil ke server sekarang juga supaya bisa diambil dari
+     device lain pakai email + kode. */
+  if(cvCheckoutEmail) queueResultPdfEmail(cvCheckoutEmail);
   cvStatus("");
   renderCVPreview();
 });
@@ -1256,6 +1282,13 @@ function renderCVPreview(opts){
     saveResultToServer(email);
     payStatus("Hasilmu tersimpan. Selesaikan pembayaran di Lynk.id, halaman ini akan membuka detail otomatis dan PDF dikirim ke emailmu.","ok");
     startPaymentPolling();
+  });
+  /* Simpan ringkasan hasil ke server begitu email valid diisi, jangan
+     tunggu checkout — supaya hasil bisa diambil dari device lain pakai
+     email + kode walaupun user keluar halaman di tengah jalan. */
+  $("cv-unlock-email").addEventListener("change", function(){
+    var email = this.value.trim().toLowerCase();
+    if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) queueResultPdfEmail(email);
   });
   if(cvAwaitingUnlock&&cvCheckoutEmail&&cvClientToken&&!cvUnlocked){
     payStatus("Menunggu pembayaran terdeteksi. Kalau sudah bayar, detail akan terbuka otomatis di sini dan PDF dikirim ke email checkout.","ok");
@@ -1611,12 +1644,66 @@ function loadCVStateFromHash(){
   return true;
 }
 
+/* Ambil hasil dari device lain pakai email + kode, tanpa upload ulang. */
+$("cv-retrieve").addEventListener("click", function(){
+  var email = $("cv-retrieve-email").value.trim().toLowerCase();
+  var code = $("cv-retrieve-code").value.trim().toUpperCase().replace(/\s+/g,"");
+  var status = $("cv-retrieve-status");
+  var btn = $("cv-retrieve");
+  function show(msg, kind){
+    status.className = kind;
+    status.style.marginTop = "14px";
+    status.textContent = msg;
+  }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+    show("Isi email yang kamu pakai saat checkout dulu ya.", "err");
+    $("cv-retrieve-email").focus();
+    return;
+  }
+  if(!code){
+    show("Masukkan kode aksesnya juga ya, kodenya ada di email checkout kamu.", "err");
+    $("cv-retrieve-code").focus();
+    return;
+  }
+  btn.disabled = true;
+  show("Mengambil hasilmu…", "note");
+  retrieveResultFromServer(email, code).then(function(data){
+    btn.disabled = false;
+    if(data && data.ok && isValidSavedCVAnalysis(data.analysis)){
+      cvAnalysis = data.analysis;
+      cvUnlocked = true;
+      cvAwaitingUnlock = false;
+      cvRestored = true;
+      cvCheckoutEmail = email;
+      if(!cvClientToken) cvClientToken = makeClientToken();
+      saveCVPreview();
+      show("Hasilmu ketemu dan detail lengkapnya terbuka di bawah. Tidak perlu upload CV lagi.", "ok");
+      renderCVPreview({scroll:false});
+      renderCVDetail();
+    } else if(data && data.error === "result_not_saved"){
+      show("Kodenya sah, tapi hasil analisisnya belum tersimpan di sistem kami. Buka halaman ini sekali di HP/browser lama tempat kamu pertama cek CV, masukkan email + kode yang sama lalu tekan Buka Detail — setelah itu hasilmu bisa diambil di device mana pun. Jangan checkout lagi ya.", "err");
+    } else if(data){
+      show("Email dan kodenya belum cocok. Cek lagi email checkout-nya dan huruf-angka kodenya persis seperti di email, termasuk tanda hubungnya.", "err");
+    } else {
+      show("Koneksi lagi lambat, coba sekali lagi ya.", "err");
+    }
+  });
+});
+
 /* Pulihkan preview dari browser ini. Kunjungan biasa tidak dipaksa scroll;
    link email (?cv=unlock) atau status habis checkout langsung ke kolom kode. */
 if(loadCVStateFromHash() || loadSavedCVPreview()){
   var focusSavedCV = shouldFocusCVUnlock();
   renderCVPreview({scroll:false, focusUnlock:focusSavedCV});
   if(cvUnlocked) renderCVDetail({scroll:focusSavedCV});
+  if(cvCheckoutEmail) $("cv-retrieve-email").value = cvCheckoutEmail;
+} else if(cvUnlockLinkRequested()){
+  /* Link email dibuka di device baru yang belum punya hasil lokal:
+     langsung arahkan ke kotak ambil hasil email + kode. */
+  window.setTimeout(function(){
+    $("cv-retrieve-email").scrollIntoView({behavior:"smooth", block:"center"});
+    $("cv-retrieve-email").focus({preventScroll:true});
+  }, 80);
 }
 
 /* ================= WEBINAR SCHEDULE ================= */

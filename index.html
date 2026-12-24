@@ -195,6 +195,7 @@
   .parts figure{margin:0}
   .parts img{border-radius:14px;border:1.5px solid var(--line);width:100%}
   .parts figcaption{font-size:.82rem;font-weight:700;text-align:center;margin-top:6px;color:#6B584F}
+  .part-dl{width:100%;margin-top:8px;padding:11px 8px;font-size:.9rem;cursor:pointer;font-family:inherit}
   .kw{display:inline-block;background:var(--sage-soft);color:var(--sage-deep);font-weight:700;
     border-radius:999px;padding:4px 13px;margin:3px 3px 3px 0;font-size:.88rem}
   .kw.miss{background:var(--pink-soft);color:var(--pink-deep)}
@@ -494,7 +495,7 @@
     </details>
     <details>
       <summary>File PDF hasil CV masuknya ke mana?</summary>
-      <div class="a">PDF tersimpan di folder Download HP kamu, bukan di galeri foto. Kalau mau versi gambarnya, hasil detail juga tersedia dalam 4 part gambar pendek: tekan lama gambarnya, lalu pilih simpan ke galeri.</div>
+      <div class="a">Tekan tombol Download PDF di hasil detailmu. Kalau dibuka dari Instagram dan muncul menu simpan, pilih Simpan ke perangkat atau Files — PDF masuk folder Download, bukan galeri foto. Versi gambarnya ada 4 part, tekan tombol Download di tiap part. Kalau download dari Instagram tetap nggak jalan, pakai link Buka halaman ini di Chrome di bawah hasilmu, hasilmu ikut terbawa.</div>
     </details>
     <details>
       <summary>Tes Potensi ini psikotes resmi?</summary>
@@ -1310,16 +1311,20 @@ function renderCVDetail(opts){
     '<div class="mini" style="margin-top:16px"><h4>Referensi perbaikan</h4><ul>'+
       a.references.map(function(s){return '<li>'+esc(s)+'</li>';}).join("")+'</ul></div>'+
     '<h4 style="margin:26px 0 4px;font-weight:800">Simpan hasilmu</h4>'+
-    '<p class="note">Versi gambar ada 4 part pendek, tekan lama gambarnya untuk simpan ke galeri. Versi PDF tersimpan di folder Download.</p>'+
+    '<p class="note">Tekan tombol <b>Download</b> di tiap part buat simpan gambarnya. Kalau dibuka dari Instagram dan muncul menu simpan, pilih <b>Simpan ke perangkat</b> atau <b>Files</b>. PDF juga disimpan dengan cara yang sama.</p>'+
     '<div class="parts" id="cv-parts"></div>'+
     '<div class="cta-row">'+
+      '<button class="btn btn-pink" id="cv-save-all" type="button">Download 4 Gambar</button>'+
       '<button class="btn btn-sage" id="cv-pdf" type="button">Download PDF</button>'+
       '<a class="btn btn-soft" href="#journaling">Lanjut ke Journaling</a>'+
     '</div>'+
-    '<div id="cv-save-status"></div>';
+    '<div id="cv-save-status"></div>'+
+    '<p class="note" style="margin-top:14px">Download masih nggak jalan dari Instagram? <a href="#" id="cv-open-chrome" style="font-weight:800">Buka halaman ini di Chrome</a> — hasilmu ikut terbawa, tinggal tekan Download di sana.</p>';
   buildPartImages();
   if(opts.scroll !== false) $("cv-detail").scrollIntoView({behavior:"smooth", block:"start"});
   $("cv-pdf").addEventListener("click", downloadPDF);
+  $("cv-save-all").addEventListener("click", downloadAllParts);
+  $("cv-open-chrome").addEventListener("click", openInChrome);
 }
 
 /* ---- gambar 4 part + PDF ---- */
@@ -1387,13 +1392,85 @@ function buildPartImages(){
     img.src=cv.toDataURL("image/png");
     img.alt="Hasil Analisis CV bagian "+(i+1)+" dari 4";
     var cap=document.createElement("figcaption");
-    cap.textContent="Part "+(i+1)+" dari 4 · tekan lama untuk simpan";
-    fig.appendChild(img); fig.appendChild(cap);
+    cap.textContent="Part "+(i+1)+" dari 4";
+    var dl=document.createElement("button");
+    dl.type="button"; dl.className="btn btn-soft part-dl";
+    dl.textContent="Download Part "+(i+1);
+    (function(idx){ dl.addEventListener("click", function(){ downloadPart(idx); }); })(i);
+    fig.appendChild(img); fig.appendChild(cap); fig.appendChild(dl);
     holder.appendChild(fig);
   });
 }
+/* ---- simpan file: share-sheet (Instagram/Android) -> download biasa -> Chrome ---- */
+function isInAppBrowser(){
+  return /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok/i.test(navigator.userAgent||"");
+}
+function canvasToBlob(cv, type, quality){
+  return new Promise(function(resolve){
+    if(cv.toBlob){ cv.toBlob(function(b){ resolve(b); }, type, quality); }
+    else{
+      try{
+        var data=cv.toDataURL(type,quality).split(",")[1];
+        var bin=atob(data), arr=new Uint8Array(bin.length);
+        for(var i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+        resolve(new Blob([arr],{type:type}));
+      }catch(e){ resolve(null); }
+    }
+  });
+}
+function saveStatus(html){ var st=$("cv-save-status"); if(st) st.innerHTML=html; }
+function triggerDownload(blob, filename){
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement("a");
+  a.href=url; a.download=filename; a.rel="noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+}
+/* files: [{blob, filename}] — return "shared" | "downloaded" | "cancelled" | "failed" */
+function saveFiles(files, label){
+  var fileObjs=null;
+  try{
+    fileObjs=files.map(function(f){ return new File([f.blob], f.filename, {type:f.blob.type}); });
+  }catch(e){ fileObjs=null; }
+  var canShare = !!(fileObjs && navigator.share && navigator.canShare && navigator.canShare({files:fileObjs}));
+  if(isInAppBrowser() && canShare){
+    saveStatus('<div class="ok">Menu simpan dibuka — pilih <b>Simpan ke perangkat</b> atau <b>Files</b> ya.</div>');
+    return navigator.share({files:fileObjs, title:label}).then(function(){ return "shared"; })
+      .catch(function(err){
+        if(err && err.name==="AbortError"){
+          saveStatus('<div class="err">Simpan dibatalkan. Tekan Download lagi, lalu pilih Simpan ke perangkat / Files. Kalau tetap nggak bisa, pakai link <b>Buka halaman ini di Chrome</b> di bawah.</div>');
+          return "cancelled";
+        }
+        files.forEach(function(f,i){ setTimeout(function(){ triggerDownload(f.blob,f.filename); }, i*350); });
+        return "downloaded";
+      });
+  }
+  files.forEach(function(f,i){ setTimeout(function(){ triggerDownload(f.blob,f.filename); }, i*350); });
+  if(isInAppBrowser()){
+    saveStatus('<div class="err">Kalau file-nya nggak masuk ke HP, browser Instagram memang sering memblokir download. Pakai link <b>Buka halaman ini di Chrome</b> di bawah, hasilmu ikut terbawa.</div>');
+  }else{
+    saveStatus('<div class="ok">Download dimulai — cek folder Download / notifikasi HP kamu ya.</div>');
+  }
+  return Promise.resolve("downloaded");
+}
+function partFilename(i){ return "hasil-analisis-cv-part-"+(i+1)+"-mita-ftrh.png"; }
+function downloadPart(i){
+  var cv=partCanvases[i]; if(!cv) return;
+  canvasToBlob(cv,"image/png").then(function(blob){
+    if(!blob){ saveStatus('<div class="err">Gambar belum bisa dibuat di perangkat ini. Coba buka di Chrome lewat link di bawah.</div>'); return; }
+    return saveFiles([{blob:blob, filename:partFilename(i)}], "Hasil Analisis CV Part "+(i+1));
+  });
+}
+function downloadAllParts(){
+  Promise.all(partCanvases.map(function(cv){ return canvasToBlob(cv,"image/png"); })).then(function(blobs){
+    if(blobs.some(function(b){ return !b; })){
+      saveStatus('<div class="err">Gambar belum bisa dibuat di perangkat ini. Coba buka di Chrome lewat link di bawah.</div>'); return;
+    }
+    return saveFiles(blobs.map(function(b,i){ return {blob:b, filename:partFilename(i)}; }), "Hasil Analisis CV");
+  });
+}
 function downloadPDF(){
-  var status=$("cv-save-status");
+  saveStatus('<div class="ok">PDF lagi dibuat…</div>');
   loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js").then(function(){
     var jsPDF=window.jspdf.jsPDF;
     var doc=new jsPDF({unit:"px",format:[1080,1350],hotfix:"px_scaling"});
@@ -1401,16 +1478,57 @@ function downloadPDF(){
       if(i>0) doc.addPage([1080,1350],"portrait");
       doc.addImage(cv.toDataURL("image/jpeg",0.92),"JPEG",0,0,1080,1350);
     });
-    doc.save("hasil-analisis-cv-mita-ftrh.pdf");
-    status.innerHTML='<div class="ok">PDF tersimpan di folder Download HP kamu.</div>';
+    var blob=doc.output("blob");
+    return saveFiles([{blob:blob, filename:"hasil-analisis-cv-mita-ftrh.pdf"}], "Hasil Analisis CV (PDF)");
   }).catch(function(){
-    status.innerHTML='<div class="err">PDF belum bisa dibuat di perangkat ini. Simpan versi 4 gambarnya saja ya, tekan lama tiap gambar untuk masuk galeri.</div>';
+    saveStatus('<div class="err">PDF belum bisa dibuat di perangkat ini. Simpan versi gambarnya pakai tombol Download di tiap part, atau buka di Chrome lewat link di bawah.</div>');
   });
+}
+/* Bawa hasil ke Chrome (localStorage Instagram tidak terbaca Chrome):
+   state ditaruh di hash URL, tidak dikirim ke server. */
+function encodeCVState(){
+  try{
+    var json=JSON.stringify({analysis:cvAnalysis, unlocked:!!cvUnlocked});
+    return btoa(unescape(encodeURIComponent(json))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  }catch(e){ return ""; }
+}
+function decodeCVState(str){
+  try{
+    var b64=str.replace(/-/g,"+").replace(/_/g,"/");
+    while(b64.length%4) b64+="=";
+    return JSON.parse(decodeURIComponent(escape(atob(b64))));
+  }catch(e){ return null; }
+}
+function openInChrome(ev){
+  if(ev) ev.preventDefault();
+  var state=encodeCVState();
+  var target="https://mitashop13-web.github.io/"+(state ? "#cvdata="+state : "#analisis-cv");
+  if(/Android/i.test(navigator.userAgent||"")){
+    var fallback=encodeURIComponent(target);
+    var intent="intent://mitashop13-web.github.io/"+(state ? "#cvdata="+state : "")+
+      "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url="+fallback+";end";
+    window.location.href=intent;
+    setTimeout(function(){
+      saveStatus('<div class="err">Chrome belum kebuka? Salin link ini lalu tempel di Chrome:<br><b style="word-break:break-all">'+esc(target)+'</b></div>');
+    }, 1800);
+  }else{
+    window.open(target,"_blank","noopener");
+  }
+}
+function loadCVStateFromHash(){
+  var m=(window.location.hash||"").match(/cvdata=([A-Za-z0-9\-_]+)/);
+  if(!m) return false;
+  var data=decodeCVState(m[1]);
+  if(!data || !isValidSavedCVAnalysis(data.analysis)) return false;
+  cvAnalysis=data.analysis; cvUnlocked=!!data.unlocked; cvAwaitingUnlock=false; cvRestored=true;
+  saveCVPreview();
+  try{ history.replaceState(null,"",window.location.pathname+window.location.search+"#analisis-cv"); }catch(e){}
+  return true;
 }
 
 /* Pulihkan preview dari browser ini. Kunjungan biasa tidak dipaksa scroll;
    link email (?cv=unlock) atau status habis checkout langsung ke kolom kode. */
-if(loadSavedCVPreview()){
+if(loadCVStateFromHash() || loadSavedCVPreview()){
   var focusSavedCV = shouldFocusCVUnlock();
   renderCVPreview({scroll:false, focusUnlock:focusSavedCV});
   if(cvUnlocked) renderCVDetail({scroll:focusSavedCV});
